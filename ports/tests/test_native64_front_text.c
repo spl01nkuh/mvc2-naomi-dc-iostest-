@@ -1,24 +1,16 @@
 #include "player.h"
 
 #include <assert.h>
-#include <stdarg.h>
-#include <string.h>
+#include "rd.h"
 
 extern void vs_msg_set(int no);
+extern void vs_msg_disp(void);
 extern void vs_res_set(int no);
 extern void bonus_screen_set(int two_p);
 extern void ef12_disp(PLAYER_WORK* work);
 
-static int glyphs[64], glyph_count, knockout_count;
-
-void STrPrint(Uint8 x, Uint8 y, Uint8 color, const char* format, ...) {
-    va_list arguments;
-    va_start(arguments, format);
-    assert(x == 8 && y == 7 && color == 10 && !strcmp(format, "%s"));
-    assert(!strcmp(va_arg(arguments, const char*), "K.O."));
-    va_end(arguments);
-    ++knockout_count;
-}
+static int glyphs[64], glyph_count;
+static uint32_t pixels[RD_MAX_WIDTH * RD_HEIGHT];
 Uint32 Rnd(void) { return 0; }
 Sint32 flash_flag_get(void) { return 0; }
 void flash_white_set(void) {}
@@ -44,6 +36,42 @@ void nlObjPutSetFadeColor(Float r, Float g, Float b) { (void)r; (void)g; (void)b
 void obj_col_set(int* object, int color) { (void)object; (void)color; }
 void nlObjPut(int* object) { assert(glyph_count < 64); glyphs[glyph_count++] = *object; }
 
+static int prompt_pixels(uint32_t color, int wide) {
+    rd_set_widescreen_preference(wide);
+    rd_begin_frame();
+    rd_background(0xff001144);
+    /* Opaque foreground closer than the old polygon font's draw depth. */
+    const RD_STATE state = {.list = RD_OPAQUE, .depth = RD_ALWAYS, .zwrite = 1,
+        .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE};
+    const RD_VTX foreground[] = {
+        {150, 200, 5, 0, 0, 0xff443377, 0}, {490, 200, 5, 0, 0, 0xff443377, 0},
+        {490, 280, 5, 0, 0, 0xff443377, 0}, {150, 280, 5, 0, 0, 0xff443377, 0},
+    };
+    rd_quad(&state, foreground);
+    vs_msg_disp();
+    int width = rd_width(), count = 0;
+    assert(width == (wide ? RD_MAX_WIDTH : RD_WIDTH));
+    rd_end_frame(pixels, width);
+    for (int y = 200; y < 280; ++y)
+        for (int x = 0; x < width; ++x)
+            if (pixels[y * width + x] == color) ++count;
+    return count;
+}
+
+static void verify_round_prompts(int wide) {
+    const uint32_t colors[] = {0xffffd66a, 0xfffff6de, 0xffffa46a};
+    for (int message = 0; message < 3; ++message) {
+        vs_msg_set(message);
+        assert(!prompt_pixels(colors[message], wide));
+        int frames = message == 0 ? 95 : 16;
+        for (int i = 0; i < frames; ++i) work_list_move(W_SYS);
+        assert(prompt_pixels(colors[message], wide) > 500);
+        for (int i = 0; i < 100; ++i) work_list_move(W_SYS);
+        assert(!prompt_pixels(colors[message], wide));
+        assert(!work_top[W_SYS]);
+    }
+}
+
 int main(void) {
     int objects[64];
     int* slots[64];
@@ -58,9 +86,7 @@ int main(void) {
         work_init();
         obj_dm00 = &model;
         vs_sys_work.winner_id = 0;
-        vs_msg_set(2);
-        work_list_move(W_SYS);
-        assert(knockout_count == match + 1);
+        verify_round_prompts(match);
 
         vs_res_set(0);
         work_list_move(W_FRONT);
@@ -80,4 +106,5 @@ int main(void) {
         for (int frame = 0; frame < 120; ++frame) work_list_move(W_FRONT);
         assert(!work_top[W_FRONT] && !work_end[W_FRONT]);
     }
+    rd_soft_shutdown();
 }

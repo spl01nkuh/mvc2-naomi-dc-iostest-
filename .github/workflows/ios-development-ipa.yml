@@ -39,8 +39,6 @@ jobs:
         env:
           MVC2_DEV_BUILD_NUMBER: ${{ github.run_number }}
         run: bash ports/port/ios/build-development-ipa.sh device
-      - name: Build simulator app
-        run: bash ports/port/ios/build-development-ipa.sh simulator
       - name: Verify IPA structure and native components
         run: |
           python3 ports/port/ios/verify-development-ipa.py build/ios-development-device/MVC2-Gameplay-unsigned.ipa
@@ -52,6 +50,8 @@ jobs:
             build/ios-development-device/MVC2-Gameplay-unsigned.ipa
             build/ios-development-device/SHA256.txt
           if-no-files-found: error
+      - name: Build simulator app
+        run: bash ports/port/ios/build-development-ipa.sh simulator
       - name: Launch simulator gameplay host
         timeout-minutes: 12
         run: |

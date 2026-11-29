@@ -4,7 +4,8 @@
 #include "char_tbl.h"
 
 #ifdef HOST_NATIVE64
-extern void rd_begin_stage_scene( void ) ;
+#include "../ports/port/render/rd.h"
+extern void vs_msg_disp( void ) ;
 
 static int *native_stage_model( void )
 {
@@ -171,6 +172,10 @@ static void obj_disp_list( Uint8 list )
 /*==============================================================*/
 static void obj_disp( PLAYER_WORK *w, Uint8 list )
 {
+#ifdef HOST_NATIVE64
+	RD_DRAW_REGION previous = RD_DRAW_ORIGINAL ;
+	if( w->obj_flag & OBJ_BACKDROP ) previous = rd_set_draw_region( RD_DRAW_BACKDROP ) ;
+#endif
 	nlPushMatrix( 0 ) ;
 	nlLoadMatrix( &w->obj_mtx ) ;
 	if( w->obj_flag & OBJ_SCALE ) nlSetScaleFactor( obj_scale_max( &w->scale ) ) ;
@@ -189,6 +194,9 @@ static void obj_disp( PLAYER_WORK *w, Uint8 list )
 		}
 	}
 	nlPopMatrix( 1 ) ;
+#ifdef HOST_NATIVE64
+	if( w->obj_flag & OBJ_BACKDROP ) rd_set_draw_region( previous ) ;
+#endif
 }
 
 /*==============================================================*/
@@ -449,9 +457,7 @@ void game_disp( void )
 	int mode ;
 
 #ifdef HOST_NATIVE64
-	/* This callback draws the fight scene. Its selection is independent of
-	   the logical task counters that may already name the following scene. */
-	if( native_stage_model() ) rd_begin_stage_scene() ;
+	RD_DRAW_REGION previous = rd_set_draw_region( RD_DRAW_WIDE ) ;
 #endif
 
 	if( ( mode = flash_flag_get() ) ){
@@ -466,13 +472,23 @@ void game_disp( void )
 	} else {
 		prio_disp() ;
 		if( !Sys->hyper_bg ){
+#ifdef HOST_NATIVE64
+			rd_set_draw_region( RD_DRAW_BACKDROP ) ;
+#endif
 			stage_disp() ;
 			stage_obj_disp() ;
+#ifdef HOST_NATIVE64
+			rd_set_draw_region( RD_DRAW_WIDE ) ;
+#endif
 		}
 		stage_obj2_disp() ;
 		far_obj_disp() ;
 		front_disp() ;
 	}
+#ifdef HOST_NATIVE64
+	rd_set_draw_region( previous ) ;
+	vs_msg_disp() ;
+#endif
 	if( Sys->cpu_level_max == 1 ) spr_mark_disp() ;
 }
 
@@ -660,11 +676,19 @@ static void front_ef_disp( void )
 /*==============================================================*/
 static void front_disp( void )
 {
+#ifdef HOST_NATIVE64
+	RD_DRAW_REGION previous = rd_set_draw_region( RD_DRAW_ORIGINAL ) ;
+#endif
 	scr_2d_matrix_set() ;
 	obj_calc_list( 11 ) ;
 	obj_disp_list( 11 ) ;
+#ifdef HOST_NATIVE64
+	if( Sys->play_mode != 64 ) front_ef_disp() ;
+	rd_set_draw_region( previous ) ;
+#else
 	if( Sys->play_mode == 64 ) return ;
 	front_ef_disp() ;
+#endif
 }
 
 /****************************************************************/

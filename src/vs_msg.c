@@ -4,6 +4,9 @@
 #include "player.h"
 
 extern void vs_res_set( int no ) ;
+#ifdef HOST_NATIVE64
+extern void mvc2_draw_match_word( const char *word, Float offset, Uint32 color ) ;
+#endif
 
 /* the object of each word */
 #ifndef HOST_NATIVE64
@@ -28,7 +31,11 @@ void vs_msg_set( int no )
 	PLAYER_WORK *ew ;
 
 	vs_msg_se( no ) ;
+#ifdef HOST_NATIVE64
+	if( ( ew = work_get2( 0, W_SYS, LIST_END ) ) ){
+#else
 	if( ( ew = work_get( 0, W_SYS, LIST_END ) ) ){
+#endif
 		ew->disp_flag = 0 ;
 		ew->work_func = vs_msg_main ;
 #ifndef HOST_NATIVE64
@@ -129,14 +136,24 @@ static void vs_msg_main( PLAYER_WORK *ew )
 		}
 		break ;
 	}
-#ifdef HOST_NATIVE64
-	if( ew->disp_flag ){
-		static const char *words[] = { "READY", "FIGHT", "K.O." } ;
-		/* Font 10 uses the game's 32-pixel glyphs. */
-		STrPrint( ew->type == 2 ? 8 : 8 + ( int )( ew->pos.x / 8 ), 7, 10, "%s", words[ew->type] ) ;
-	}
-#endif
 }
+
+#ifdef HOST_NATIVE64
+/* Draw from the live message works after the arena and HUD geometry. */
+void vs_msg_disp( void )
+{
+	static const char *const words[] = { "READY", "FIGHT", "K.O." } ;
+	static const Uint32 colors[] = { 0xffffd66a, 0xfffff6de, 0xffffa46a } ;
+	PLAYER_WORK *ew ;
+
+	for( ew = work_top[W_SYS] ; ew ; ew = ew->behind_w ){
+		if( ew->work_func == vs_msg_main && ew->disp_flag ){
+			Float offset = ew->type == 2 ? 0.0f : ew->pos.x * 2.5f ;
+			mvc2_draw_match_word( words[ew->type], offset, colors[ew->type] ) ;
+		}
+	}
+}
+#endif
 
 /*==============================================================*/
 /*			A copy that stays where the word was and fades		*/

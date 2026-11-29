@@ -131,7 +131,7 @@ const uint32_t* mvc2_gameplay_frame(void) {
 }
 
 void mvc2_gameplay_set_widescreen(int enabled) {
-    if (!on_owner(0)) return;
+    if (!on_owner(1)) return;
     wants_widescreen = enabled != 0;
     if (active) rd_set_widescreen_preference(wants_widescreen);
 }

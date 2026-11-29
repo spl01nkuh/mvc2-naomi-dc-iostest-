@@ -169,6 +169,7 @@ mvc2_core_test(native64_attract_opening LEGACY_WARNINGS "${PORT}/native64/tests/
     "${PORT}/game/at02_scene_host.c" "${GAME}/src/hit_work.c" "${GAME}/src/work.c"
     "${GAME}/src/obj_uv.c" "${GAME}/src/lib/libnaomi/nlmath.c")
 target_include_directories(test_native64_attract_opening PRIVATE "${GAME}/src")
+target_link_libraries(test_native64_attract_opening PRIVATE mvc2_native_renderer)
 mvc2_core_test(native64_effect_words LEGACY_WARNINGS "${PORT}/native64/tests/test_effect_words.c" "${GAME}/src/work.c")
 mvc2_core_test(native64_effect_thanos LEGACY_WARNINGS "${PORT}/native64/tests/test_effect_thanos.c"
     "${GAME}/src/pl_char.c" "${GAME}/src/hit_work.c" "${GAME}/src/work.c")
@@ -194,7 +195,10 @@ target_compile_definitions(test_native64_match_textures PRIVATE _DEFAULT_SOURCE=
 target_link_libraries(test_native64_match_textures PRIVATE mvc2_native_model_store mvc2_native_renderer mvc2_native_host_alloc)
 mvc2_core_test(native64_front_text LEGACY_WARNINGS test_native64_front_text.c
     "${GAME}/src/ef12.c" "${GAME}/src/vs_msg.c" "${GAME}/src/vs_result.c"
-    "${GAME}/src/vs_bonus.c" "${GAME}/src/hit_work.c" "${GAME}/src/work.c")
+    "${GAME}/src/vs_bonus.c" "${GAME}/src/hit_work.c" "${GAME}/src/work.c"
+    "${PORT}/native64/engine/sdk_graphics.c")
+target_include_directories(test_native64_front_text PRIVATE "${PORT}/nl")
+target_link_libraries(test_native64_front_text PRIVATE mvc2_native_renderer)
 mvc2_core_test(native64_sprite LEGACY_WARNINGS test_native64_sprite.c
     "${GAME}/src/sprite.c" "${GAME}/src/pl_char.c" "${GAME}/src/pl_data_tbl.c"
     "${GAME}/src/spr_pos_tbl.c" "${GAME}/src/work.c" "${GAME}/src/lib/libnaomi/nlmath.c"

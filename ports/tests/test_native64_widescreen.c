@@ -91,11 +91,10 @@ static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
     for (size_t i = 0; i < (size_t)PITCH * RD_HEIGHT; ++i) frame[i] = 0xdeadbeef;
     rd_quality("exact");
     rd_begin_frame();
-    assert(rd_width() == RD_WIDTH && rd_height() == RD_HEIGHT);
+    assert(rd_width() == (prefer_wide ? RD_MAX_WIDTH : RD_WIDTH) && rd_height() == RD_HEIGHT);
     rd_background(0xff223344);
-    if (stage) rd_begin_stage_scene();
+    if (stage) rd_set_draw_region(RD_DRAW_WIDE);
     int wide = prefer_wide && stage;
-    assert(rd_width() == (wide ? RD_MAX_WIDTH : RD_WIDTH));
     nlObjPut(model->obj[0]);
     assert(rd_frame->ntris[RD_OPAQUE] == 1);
     /* At z=-8 these two models project to logical x=-60 and x=700.
@@ -105,9 +104,10 @@ static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
     nlTranslate(76.0f / 3.0f, 0, 0);
     nlObjPut(model->obj[0]);
     assert(rd_frame->ntris[RD_OPAQUE] == (wide ? 3 : 1));
+    rd_set_draw_region(RD_DRAW_ORIGINAL);
     hud_sprite();
     rd_end_frame(frame, PITCH);
-    int margin = wide ? 107 : 0;
+    int margin = prefer_wide ? 107 : 0;
     assert(frame[240 * PITCH + 320 + margin] == 0xffff0000);
     /* HUD remains 32x8 pixels and stays in its original centred safe area. */
     for (int y = 24; y < 32; ++y)
@@ -128,7 +128,6 @@ static void fade_covers_viewport(uint32_t* frame, const char* quality) {
     rd_quality(quality);
     rd_begin_frame();
     rd_background(0xff223344);
-    rd_begin_stage_scene();
     assert(rd_width() == RD_MAX_WIDTH);
     NLVERTEX00 vertices[4] = {
         {0, 0, .1f, 0xff000000}, {0, 480, .1f, 0xff000000},
@@ -172,7 +171,7 @@ static void dense_translucency_keeps_depth_order(uint32_t* frame) {
     rd_set_widescreen_preference(1);
     rd_quality("exact");
     rd_begin_frame();
-    rd_begin_stage_scene();
+    rd_set_draw_region(RD_DRAW_WIDE);
     rd_background(0xff000000);
     const RD_STATE state = { .list = RD_TRANS, .depth = RD_ALWAYS,
         .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE };
@@ -194,6 +193,51 @@ static void dense_translucency_keeps_depth_order(uint32_t* frame) {
     rd_soft_shutdown();
 }
 
+static void scenery_rect(const RD_STATE* state, float left, float right,
+                          float depth, uint32_t color) {
+    const RD_VTX vertices[] = {
+        {left, 0, depth, 0, 0, color, 0}, {right, 0, depth, 0, 0, color, 0},
+        {right, RD_HEIGHT, depth, 0, 0, color, 0}, {left, RD_HEIGHT, depth, 0, 0, color, 0}
+    };
+    rd_quad(state, vertices);
+}
+
+static void protect_scenery_edges(uint32_t* frame, int stage, const char* quality) {
+    const RD_STATE solid = {.list = RD_OPAQUE, .depth = RD_GEQUAL, .zwrite = 1,
+        .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE};
+    const RD_STATE transparent = {.list = RD_TRANS, .depth = RD_GEQUAL,
+        .src = RD_SRC_ALPHA, .dst = RD_INV_SRC_ALPHA, .use_alpha = 1, .fog = RD_FOG_NONE};
+    rd_set_widescreen_preference(1);
+    rd_quality(quality);
+    rd_begin_frame();
+    rd_background(0xff6061e3);
+    const uint32_t terrain = 0xff443322, water = 0xff662a11;
+    if (stage) {
+        rd_set_draw_region(RD_DRAW_WIDE);
+        /* Fighter crosses the old frame edge and stays above the added scenery. */
+        scenery_rect(&solid, -65, 10, 2, 0xff0000ff);
+    }
+    rd_set_draw_region(RD_DRAW_BACKDROP);
+    scenery_rect(&solid, 0, RD_WIDTH, 1, terrain);
+    scenery_rect(&transparent, 0, 28, 1.5f, 0x80882200);
+    /* Off-camera art must not appear even if it is closer than the actor. */
+    scenery_rect(&solid, -107, 0, 3, 0xffff00ff);
+    scenery_rect(&solid, RD_WIDTH, RD_MAX_WIDTH, 3, 0xffff00ff);
+    rd_set_draw_region(RD_DRAW_ORIGINAL);
+    /* UI may animate on from outside the authored rectangle. */
+    scenery_rect(&solid, -15, 12, 4, 0xffffffff);
+    for (size_t i = 0; i < (size_t)PITCH * RD_HEIGHT; ++i) frame[i] = 0xdeadbeef;
+    rd_end_frame(frame, PITCH);
+    const uint32_t* row = frame + 226 * PITCH;
+    assert(rd_width() == RD_MAX_WIDTH);
+    assert(row[0] == terrain && row[853] == terrain);
+    assert(row[105] == (stage ? 0xff0000ff : water));
+    assert(row[107] == 0xffffffff && row[117] == 0xffffffff && row[320] == terrain);
+    assert(row[63] == (stage ? 0xff0000ff : terrain));
+    for (int x = 0; x < RD_MAX_WIDTH; ++x) assert(row[x] != 0xffff00ff);
+    guard_pitch(frame, rd_width());
+}
+
 int main(int argc, char** argv) {
     MVC2NativeModel* owner = fixture();
     MVC2HostObjectFile* model = mvc2_native_model_file(owner);
@@ -204,13 +248,15 @@ int main(int argc, char** argv) {
     draw_scene(model, wide, 1, 1, "1");
     for (int y = 0; y < RD_HEIGHT; ++y)
         assert(!memcmp(normal + y * PITCH, wide + y * PITCH + 107, RD_WIDTH * sizeof(uint32_t)));
-    /* Going directly from a wide stage to a title or menu frame leaves
-     * widescreen enabled in Settings but never reveals offscreen artwork. */
+    /* Non-fight scenes keep the authored projection and clip on the same
+     * widescreen surface. */
     draw_scene(model, again, 1, 0, "1");
-    assert(!memcmp(normal, again, bytes));
-    /* An accidental late call must not change the origin underneath geometry
-     * that already used the original clip bounds. */
-    rd_begin_stage_scene();
+    for (int y = 0; y < RD_HEIGHT; ++y)
+        assert(!memcmp(normal + y * PITCH, again + y * PITCH + 107, RD_WIDTH * sizeof(uint32_t)));
+    assert(again[240 * PITCH + 47] == 0xff223344);
+    rd_set_widescreen_preference(0);
+    assert(rd_width() == RD_MAX_WIDTH);
+    rd_begin_frame();
     assert(rd_width() == RD_WIDTH);
     rd_soft_shutdown();
     for (int i = 0; i < 2; ++i) {
@@ -221,6 +267,11 @@ int main(int argc, char** argv) {
     const char* directory = argc > 1 ? argv[1] : NULL;
     artifact(directory, "synthetic-native-4x3.ppm", normal, RD_WIDTH);
     artifact(directory, "synthetic-native-16x9.ppm", wide, RD_MAX_WIDTH);
+    protect_scenery_edges(again, 0, "exact");
+    artifact(directory, "synthetic-widescreen-menu.ppm", again, RD_MAX_WIDTH);
+    protect_scenery_edges(again, 1, "exact");
+    artifact(directory, "synthetic-widescreen-scene.ppm", again, RD_MAX_WIDTH);
+    protect_scenery_edges(again, 1, "half");
     fade_covers_viewport(again, "exact");
     fade_covers_viewport(again, "half");
     rd_soft_shutdown();
@@ -228,6 +279,6 @@ int main(int argc, char** argv) {
     rd_begin_frame();
     dense_translucency_keeps_depth_order(again);
     free(normal); free(wide); free(again); mvc2_native_model_free(owner);
-    puts("Native widescreen: expanded stages, original menu clipping, unchanged centre/HUD pixels, full-width fades and pitch guards passed.");
+    puts("Native widescreen: extended scenery, clipped off-camera art, wider world, proportional HUD, and full-width fades passed.");
     return 0;
 }

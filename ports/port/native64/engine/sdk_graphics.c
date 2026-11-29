@@ -227,6 +227,40 @@ void nlPrnIndentOn(void) {
     indent_on = 1;
 }
 
+static void draw_glyph(unsigned char character, float x, float y, float width, float height,
+                       float depth, uint32_t color) {
+    if (character >= 'a' && character <= 'z') character -= 'a' - 'A';
+    if (character < 32 || character > 95) character = '?';
+    if (character == ' ' || x >= RD_WIDTH || x + width <= 0 || y >= RD_HEIGHT || y + height <= 0) return;
+    unsigned glyph = character - 32;
+    float u = (float)((glyph & 15) * 8) / 128.0f;
+    float v = (float)((glyph >> 4) * 8) / 32.0f;
+    RD_STATE state = { .list = RD_TRANS, .depth = RD_ALWAYS,
+        .src = RD_SRC_ALPHA, .dst = RD_INV_SRC_ALPHA,
+        .shading = RD_MODULATE_ALPHA, .use_alpha = 1, .tex_alpha = 1,
+        .fog = RD_FOG_NONE, .tex = &font_texture };
+    RD_VTX vertices[4] = {
+        { x, y, depth, u, v, color, 0 },
+        { x + width, y, depth, u + 8.0f / 128.0f, v, color, 0 },
+        { x + width, y + height, depth, u + 8.0f / 128.0f, v + 8.0f / 32.0f, color, 0 },
+        { x, y + height, depth, u, v + 8.0f / 32.0f, color, 0 }
+    };
+    rd_quad(&state, vertices);
+}
+
+/* Fight prompts have their own font texture and a screen-space depth in
+ * front of the fight, so an arena material or palette change cannot hide them. */
+void mvc2_draw_match_word(const char* word, float offset, uint32_t color) {
+    const float width = 38.0f, height = 46.0f;
+    float x = (RD_WIDTH - (float)strlen(word) * width) * 0.5f + offset;
+    const float y = (RD_HEIGHT - height) * 0.5f;
+    font_init();
+    for (const unsigned char* at = (const unsigned char*)word; *at; ++at, x += width) {
+        draw_glyph(*at, x + 2, y + 3, width, height, 99.0f, 0xff210e0bu);
+        draw_glyph(*at, x, y, width, height, 100.0f, color);
+    }
+}
+
 static void print_character(unsigned char character) {
     if (character == '\n') {
         cursor_x = indent_on ? indent_x : 0;
@@ -235,28 +269,8 @@ static void print_character(unsigned char character) {
     }
     if (character == '\r') { cursor_x = indent_on ? indent_x : 0; return; }
     if (character == '\t') { cursor_x = (cursor_x + 4) & ~3; return; }
-    if (character >= 'a' && character <= 'z') character -= 'a' - 'A';
-    if (character < 32 || character > 95) character = '?';
-    if (character != ' ') {
-        float x = (float)cursor_x * font_width, y = (float)cursor_y * font_height;
-        if (x < RD_WIDTH && x + font_width > 0 && y < RD_HEIGHT && y + font_height > 0) {
-            unsigned glyph = character - 32;
-            float u = (float)((glyph & 15) * 8) / 128.0f;
-            float v = (float)((glyph >> 4) * 8) / 32.0f;
-            RD_STATE state = { .list = RD_TRANS, .depth = RD_ALWAYS,
-                .src = RD_SRC_ALPHA, .dst = RD_INV_SRC_ALPHA,
-                .shading = RD_MODULATE_ALPHA, .use_alpha = 1, .tex_alpha = 1,
-                .fog = RD_FOG_NONE, .tex = &font_texture };
-            RD_VTX vertices[4] = {
-                { x, y, 100.0f, u, v, print_color, 0 },
-                { x + font_width, y, 100.0f, u + 8.0f / 128.0f, v, print_color, 0 },
-                { x + font_width, y + font_height, 100.0f,
-                    u + 8.0f / 128.0f, v + 8.0f / 32.0f, print_color, 0 },
-                { x, y + font_height, 100.0f, u, v + 8.0f / 32.0f, print_color, 0 }
-            };
-            rd_quad(&state, vertices);
-        }
-    }
+    draw_glyph(character, (float)cursor_x * font_width, (float)cursor_y * font_height,
+               (float)font_width, (float)font_height, 100.0f, print_color);
     ++cursor_x;
 }
 

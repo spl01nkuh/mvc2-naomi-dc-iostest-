@@ -34,6 +34,9 @@ static void sel_backdrop_set( int side )
 	ew->rot[1] = 0 ;
 	ew->rot[2] = 0 ;
 	ew->obj_flag = OBJ_POS | OBJ_ROT_X | OBJ_ROT_Y | OBJ_ROT_Z | OBJ_BRIGHT ;
+#ifdef HOST_NATIVE64
+	ew->obj_flag |= OBJ_BACKDROP ;
+#endif
 	ew->work3 = 0 ;
 }
 

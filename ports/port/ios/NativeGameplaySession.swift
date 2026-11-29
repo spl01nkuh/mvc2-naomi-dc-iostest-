@@ -36,6 +36,7 @@ final class NativeGameplaySession {
     private let condition = NSCondition()
     private var commands: [Command] = []
     private var suspensionRequested = true
+    private var widescreenRequested = false
     private var owner: Thread?
 
     init(input: InputState, frames: NativeFrameStore,
@@ -75,6 +76,13 @@ final class NativeGameplaySession {
         condition.unlock()
     }
 
+    func setWidescreen(_ enabled: Bool) {
+        condition.lock()
+        widescreenRequested = enabled
+        condition.signal()
+        condition.unlock()
+    }
+
     private func send(_ event: NativeGameplayEvent) {
         let receive = self.receive
         // Preserve owner-thread event order when reporting to the UI.
@@ -90,6 +98,7 @@ final class NativeGameplaySession {
         var active = false
         var paused = true
         var deliveredFrame = false
+        var appliedWidescreen = false
         var nextFrame = ProcessInfo.processInfo.systemUptime
         var error = [CChar](repeating: 0, count: 2048)
         let errorCapacity = error.count
@@ -103,6 +112,7 @@ final class NativeGameplaySession {
             }
             let command = commands.isEmpty ? nil : commands.removeFirst()
             let shouldPause = suspensionRequested
+            let wantsWidescreen = widescreenRequested
             condition.unlock()
 
             if let command {
@@ -118,6 +128,8 @@ final class NativeGameplaySession {
                     frames.clear()
                     send(.audioWarning(nil))
                     send(.status(.starting))
+                    mvc2_gameplay_set_widescreen(wantsWidescreen ? 1 : 0)
+                    appliedWidescreen = wantsWidescreen
                     var nativeArcade = MVC2_ARCADE_SETTINGS(
                         difficulty: Int32(arcade.difficulty), damage: Int32(arcade.damage),
                         timer_speed: Int32(arcade.timerSpeed), game_speed: Int32(arcade.gameSpeed),
@@ -182,6 +194,10 @@ final class NativeGameplaySession {
             }
 
             autoreleasepool {
+                if appliedWidescreen != wantsWidescreen {
+                    mvc2_gameplay_set_widescreen(wantsWidescreen ? 1 : 0)
+                    appliedWidescreen = wantsWidescreen
+                }
                 let snapshot = input.snapshotForFrame()
                 var controls = HOST_INPUT()
                 controls.player = (UInt32(snapshot.buttons), 0)

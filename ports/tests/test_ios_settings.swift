@@ -154,8 +154,8 @@ struct IOSSettingsTests {
         try check(restored.nativeWidescreen && restored.controls == settings.controls,
                   "Native widescreen and the custom layout must survive relaunch")
         try check(restored.arcade == settings.arcade, "Arcade settings must survive relaunch")
-        try check(restored.presentationAspect(sourceWidth: 854, sourceHeight: 480) == .sixteenNine,
-                  "The widescreen setting must apply a consistent 16:9 viewport")
+        try check(restored.presentationAspect(sourceWidth: 854, sourceHeight: 480) == .native,
+                  "Widescreen must present the wider renderer's frame at its source proportions")
 
         var legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
         legacy.removeValue(forKey: "nativeWidescreen")
@@ -167,6 +167,11 @@ struct IOSSettingsTests {
         try check(migrated.arcade == ArcadeSettings(), "Older settings must use the arcade defaults")
         try check(migrated.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .fourThree,
                   "Disabling native widescreen must retain the original display fit")
+        legacy["aspect"] = "sixteenNine"
+        let legacyWide = try JSONDecoder().decode(AppSettings.self,
+            from: JSONSerialization.data(withJSONObject: legacy))
+        try check(legacyWide.nativeWidescreen && legacyWide.controls == settings.controls,
+                  "Old 16:9 stretch preferences must migrate to native widescreen")
 
         // The paused display retains its previous frame until the native owner
         // resumes. Both toggle directions must respect that frame's geometry.
@@ -176,16 +181,16 @@ struct IOSSettingsTests {
         try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .fourThree,
                   "The first new 4:3 frame must restore the original display fit")
         settings.nativeWidescreen = true
-        try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .sixteenNine,
-                  "Widescreen must fit 4:3 non-fight frames into a 16:9 viewport")
+        try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .native,
+                  "The retained 4:3 frame must stay proportional until the renderer switches")
 
         settings.aspect = .fill
-        try check(settings.presentationAspect(sourceWidth: 854, sourceHeight: 480) == .fill,
-                  "Native widescreen must retain an explicitly selected fill adjustment")
-        settings.aspect = .native
-        try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .sixteenNine,
-                  "A saved source-fit preference must not cancel widescreen")
+        try check(settings.presentationAspect(sourceWidth: 854, sourceHeight: 480) == .native,
+                  "A saved fill preference must not distort native widescreen")
         settings.nativeWidescreen = false
+        try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .fill,
+                  "Disabling widescreen must restore the saved fill adjustment")
+        settings.aspect = .native
         try check(settings.presentationAspect(sourceWidth: 640, sourceHeight: 480) == .native,
                   "Disabling widescreen must restore source fit")
     }

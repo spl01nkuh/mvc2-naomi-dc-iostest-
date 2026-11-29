@@ -56,6 +56,9 @@ void rank_bg_set( int no )
 			break ;
 		}
 		ew->obj_flag |= OBJ_FADE ;
+#ifdef HOST_NATIVE64
+		ew->obj_flag |= OBJ_BACKDROP ;
+#endif
 		ew->fade.r = 1.0f ;
 		ew->fade.g = 1.0f ;
 		ew->fade.b = 1.0f ;
