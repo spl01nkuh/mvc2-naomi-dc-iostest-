@@ -15,13 +15,9 @@
 #define RD_MAX_WIDTH RD_WIDTH
 #endif
 
-/* Widescreen retains the projection's pixel scale. Draws default to the
- * original bounds, world effects can use the full viewport, and scenery
- * can extend its in-bounds pixels into the new side areas. */
+/* Widescreen keeps the original projection scale and opens the horizontal
+ * viewport for all submitted geometry. */
 void rd_set_widescreen_preference(int enabled);
-typedef enum { RD_DRAW_ORIGINAL, RD_DRAW_WIDE, RD_DRAW_BACKDROP } RD_DRAW_REGION;
-RD_DRAW_REGION rd_set_draw_region(RD_DRAW_REGION region);
-float rd_model_clip_margin(void);
 
 /* Low-level viewport change, valid before submitting any frame geometry. */
 void rd_set_widescreen(int enabled);

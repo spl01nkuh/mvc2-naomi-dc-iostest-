@@ -196,9 +196,9 @@ target_link_libraries(test_native64_match_textures PRIVATE mvc2_native_model_sto
 mvc2_core_test(native64_front_text LEGACY_WARNINGS test_native64_front_text.c
     "${GAME}/src/ef12.c" "${GAME}/src/vs_msg.c" "${GAME}/src/vs_result.c"
     "${GAME}/src/vs_bonus.c" "${GAME}/src/hit_work.c" "${GAME}/src/work.c"
-    "${PORT}/native64/engine/sdk_graphics.c")
-target_include_directories(test_native64_front_text PRIVATE "${PORT}/nl")
-target_link_libraries(test_native64_front_text PRIVATE mvc2_native_renderer)
+    "${GAME}/src/disp.c")
+# The staff roll aliases its sprite record at PLAYER_WORK.tile_top.
+set_source_files_properties("${GAME}/src/disp.c" PROPERTIES COMPILE_OPTIONS "-Wno-incompatible-pointer-types")
 mvc2_core_test(native64_sprite LEGACY_WARNINGS test_native64_sprite.c
     "${GAME}/src/sprite.c" "${GAME}/src/pl_char.c" "${GAME}/src/pl_data_tbl.c"
     "${GAME}/src/spr_pos_tbl.c" "${GAME}/src/work.c" "${GAME}/src/lib/libnaomi/nlmath.c"

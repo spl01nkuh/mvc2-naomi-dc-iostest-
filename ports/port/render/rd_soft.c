@@ -41,9 +41,6 @@
 
 /* rd_q: half draws at half size, each pixel shown as four; fast takes the nearest texel */
 static int scale = 1, draw_w = RD_WIDTH, draw_h = RD_HEIGHT, fast, nofog, nosort;
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-static int original_left, original_right;
-#endif
 
 static float zbuf[RD_MAX_WIDTH * RD_HEIGHT];
 static uint32_t cbuf[RD_MAX_WIDTH * RD_HEIGHT];     /* ARGB, the alpha kept for the blend factors */
@@ -469,16 +466,12 @@ static void add_frag(WORKER* w, int at, float z, uint32_t color, int order) {
 /* a triangle set up to draw */
 typedef struct {
     const RD_STATE* s;
-    const RD_TRI* t;
     RD_VTX v[3];            /* on the drawn frame */
     int list, order;
     int x0, x1, y0, y1;     /* y1 <= y0: not drawn */
     int own[3], depth, zwrite;
     int flat;               /* one colour all over */
     int level;              /* -1: chosen pixel by pixel */
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    int extend_left, extend_right;
-#endif
     double area, sign;
     double gx[3], gy[3];    /* the barycentrics' steps */
     float zx, zy;
@@ -524,20 +517,11 @@ static void setup_tri(SETUP* p, int list, const RD_TRI* t, int order) {
     /* Reject an empty clip rectangle before computing interpolation planes. */
     p->x0 = (int)dmin(dmax(floor(dmin(a->x, dmin(b->x, c->x))), 0.0), draw_w);
     p->x1 = (int)dmax(dmin(ceil(dmax(a->x, dmax(b->x, c->x))), draw_w), 0.0);
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    if (t->region != RD_DRAW_WIDE) {
-        if (p->x0 < original_left) p->x0 = original_left;
-        if (p->x1 > original_right) p->x1 = original_right;
-    }
-    p->extend_left = t->region == RD_DRAW_BACKDROP && p->x0 < original_left * 2;
-    p->extend_right = t->region == RD_DRAW_BACKDROP && p->x1 > original_right * 2 - draw_w;
-#endif
     if (p->x1 <= p->x0) return;
     p->y0 = (int)dmin(dmax(floor(dmin(a->y, dmin(b->y, c->y))), 0.0), draw_h);
     p->y1 = (int)dmax(dmin(ceil(dmax(a->y, dmax(b->y, c->y))), draw_h), 0.0);
     if (p->y1 <= p->y0) return;
     p->s = s;
-    p->t = t;
     p->list = list;
     p->order = order;
     p->flat = s->flat || (a->base == b->base && a->base == c->base && a->offset == b->offset && a->offset == c->offset);
@@ -637,17 +621,7 @@ static void edge_span(const RD_VTX* a, const RD_VTX* b, double sign, double py, 
     }
 }
 
-PIXEL_STEP void write_pixel(const SETUP* p, WORKER* wk, int at, float z, COLOR col, int sort_translucent) {
-    if (sort_translucent) {
-        add_frag(wk, at, z, pack(col), p->order);
-    } else {
-        cbuf[at] = p->list == RD_OPAQUE ? pack(col) : blend(p->s, col, cbuf[at]);
-        if (p->zwrite) zbuf[at] = z;
-    }
-}
-
-PIXEL_STEP void raster_tri(const SETUP* p, WORKER* wk, int first, int end,
-                            int sort_translucent, int extend_backdrop) {
+static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_translucent) {
     const RD_STATE* s = p->s;
     const RD_VTX *a = &p->v[0], *b = &p->v[1], *c = &p->v[2];
     double sign = p->sign;
@@ -668,9 +642,6 @@ PIXEL_STEP void raster_tri(const SETUP* p, WORKER* wk, int first, int end,
     float reciprocal_z = constant_z > 0.0f ? 1.0f / constant_z : 0.0f;
     COLOR flat_base = unpack(c->base), flat_offset = unpack(c->offset);
     flat_offset.a = 0;
-#if !defined(HOST_NATIVE64) && !defined(RD_NATIVE_SYSTEM)
-    (void)extend_backdrop;
-#endif
     for (y = first_row(wk, top); y < bottom; y = next_row(wk, y)) {
         double py = y + 0.5, lo = p->x0, hi = p->x1, f[PLANES];
         int x, xs, xe;
@@ -701,21 +672,7 @@ PIXEL_STEP void raster_tri(const SETUP* p, WORKER* wk, int first, int end,
                 }
             }
             z = (float)f[0];
-            if (!(z > 0.0f)) continue;
-            int center_visible = depth_pass(p->depth, z, zbuf[at]);
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-            /* Reflect only pixels from the legal scenery rectangle. Shade
-             * once, with separate depth tests for the scene and new margin. */
-            int side = -1;
-            if (extend_backdrop && p->extend_left && x < original_left * 2)
-                side = y * RD_MAX_WIDTH + original_left * 2 - 1 - x;
-            else if (extend_backdrop && p->extend_right && x >= original_right * 2 - draw_w)
-                side = y * RD_MAX_WIDTH + original_right * 2 - 1 - x;
-            int side_visible = side >= 0 && depth_pass(p->depth, z, zbuf[side]);
-            if (!center_visible && !side_visible) continue;
-#else
-            if (!center_visible) continue;
-#endif
+            if (!(z > 0.0f) || !depth_pass(p->depth, z, zbuf[at])) continue;
             rz = reciprocal_z;
             if (rz == 0.0f && (s->tex != NULL || !p->flat)) rz = 1.0f / z;
             if (s->tex != NULL) {
@@ -760,22 +717,14 @@ PIXEL_STEP void raster_tri(const SETUP* p, WORKER* wk, int first, int end,
             }
             if (apply_fog) fog(s, &col, z);
             if ((list == RD_PUNCH && col.a < 128) || (transparent_noop && !col.a)) continue;
-            if (center_visible) write_pixel(p, wk, at, z, col, sort);
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-            if (side_visible) write_pixel(p, wk, side, z, col, sort);
-#endif
+            if (sort) {
+                add_frag(wk, at, z, pack(col), p->order);
+            } else {
+                cbuf[at] = list == RD_OPAQUE ? pack(col) : blend(s, col, cbuf[at]);
+                if (p->zwrite) zbuf[at] = z;
+            }
         }
     }
-}
-
-static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_translucent) {
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    if (p->extend_left || p->extend_right) {
-        raster_tri(p, wk, first, end, sort_translucent, 1);
-        return;
-    }
-#endif
-    raster_tri(p, wk, first, end, sort_translucent, 0);
 }
 
 #define MAX_LAYERS 256
@@ -1081,10 +1030,6 @@ static void take_quality(void) {
     nosort = rd_q.nosort;
     scale = rd_q.half ? 2 : 1;
     draw_w = rd_width() / scale, draw_h = RD_HEIGHT / scale;
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    original_left = (draw_w - RD_WIDTH / scale) / 2;
-    original_right = original_left + RD_WIDTH / scale;
-#endif
 }
 
 /* MVC2_RDTHREADS=n workers, by default one a CPU */

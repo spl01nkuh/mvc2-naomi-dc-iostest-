@@ -23,9 +23,6 @@ void at03_ef5_set( void )
 		ew->work_func = at03_ef5_main ;
 		ew->obj = obj_dm07->obj[7] ;
 		ew->obj_flag = 0 ;
-#ifdef HOST_NATIVE64
-		ew->obj_flag |= OBJ_BACKDROP ;
-#endif
 		obj_uv_clear( obj_dm07->obj[7] ) ;
 	}
 }

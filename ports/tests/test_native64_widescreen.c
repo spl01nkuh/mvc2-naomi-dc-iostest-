@@ -23,7 +23,7 @@ static void scalar(uint8_t* bytes, float value, int tag) {
     memcpy(&bits, &value, sizeof bits);
     word(bytes, tag ? bits | 1u : bits);
 }
-static MVC2NativeModel* fixture(void) {
+static MVC2NativeModel* fixture(const float positions[3][3]) {
     uint8_t bytes[MODEL_BYTES] = {0}, texels[8];
     enum { BASE = 0x0c600000, PIXELS = 0x0d000000 };
     word(bytes, BASE + 16); word(bytes + 4, 1); word(bytes + 8, BASE + 24);
@@ -40,7 +40,6 @@ static MVC2NativeModel* fixture(void) {
     for (unsigned i = 0; i < 4; ++i) scalar(bytes + MESH + 44 + i * 4, 1, 0);
     word(bytes + MESH + 76, 104);
     word(bytes + PRIM, 0x48); word(bytes + PRIM + 4, 1);
-    const float positions[3][3] = {{-.8f, -.6f, -2}, {.8f, -.6f, -2}, {0, .6f, -2}};
     for (unsigned i = 0; i < 3; ++i) {
         uint8_t* vertex = bytes + PRIM + 8 + i * 32;
         for (unsigned axis = 0; axis < 3; ++axis)
@@ -72,10 +71,10 @@ static void guard_pitch(const uint32_t* frame, int width) {
             assert(frame[y * PITCH + x] == 0xdeadbeef);
 }
 
-static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
-                       int prefer_wide, int stage, const char* threads) {
+static void draw_scene(MVC2HostObjectFile* model, MVC2HostObjectFile* edge_model,
+                       uint32_t* frame, int wide, const char* threads) {
     assert(!setenv("MVC2_RDTHREADS", threads, 1));
-    rd_set_widescreen_preference(prefer_wide);
+    rd_set_widescreen_preference(wide);
     _Alignas(32) MATRIX stack[9];
     assert(nlInitMatrix(stack, 8) == stack);
     nlInitLibrary(0, 0, 0);
@@ -91,10 +90,8 @@ static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
     for (size_t i = 0; i < (size_t)PITCH * RD_HEIGHT; ++i) frame[i] = 0xdeadbeef;
     rd_quality("exact");
     rd_begin_frame();
-    assert(rd_width() == (prefer_wide ? RD_MAX_WIDTH : RD_WIDTH) && rd_height() == RD_HEIGHT);
+    assert(rd_width() == (wide ? RD_MAX_WIDTH : RD_WIDTH) && rd_height() == RD_HEIGHT);
     rd_background(0xff223344);
-    if (stage) rd_set_draw_region(RD_DRAW_WIDE);
-    int wide = prefer_wide && stage;
     nlObjPut(model->obj[0]);
     assert(rd_frame->ntris[RD_OPAQUE] == 1);
     /* At z=-8 these two models project to logical x=-60 and x=700.
@@ -104,10 +101,16 @@ static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
     nlTranslate(76.0f / 3.0f, 0, 0);
     nlObjPut(model->obj[0]);
     assert(rd_frame->ntris[RD_OPAQUE] == (wide ? 3 : 1));
-    rd_set_draw_region(RD_DRAW_ORIGINAL);
+    /* This sphere's center is outside even the wide view. The far side of
+     * the sphere reaches into the frame because of the perspective divide. */
+    nlUnitMatrix();
+    nlTranslate(-16.0f, 0, -6);
+    assert(!nlObjPutLoadTexture(edge_model->obj[0], edge_model->thd));
+    nlObjPut(edge_model->obj[0]);
+    assert(rd_frame->ntris[RD_OPAQUE] == (wide ? 4 : 1));
     hud_sprite();
     rd_end_frame(frame, PITCH);
-    int margin = prefer_wide ? 107 : 0;
+    int margin = (int)rd_widescreen_offset();
     assert(frame[240 * PITCH + 320 + margin] == 0xffff0000);
     /* HUD remains 32x8 pixels and stays in its original centred safe area. */
     for (int y = 24; y < 32; ++y)
@@ -116,6 +119,7 @@ static void draw_scene(MVC2HostObjectFile* model, uint32_t* frame,
     assert(frame[24 * PITCH + 15 + margin] == 0xff223344);
     assert(frame[24 * PITCH + 48 + margin] == 0xff223344);
     if (wide) {
+        assert(frame[240 * PITCH + 1] == 0xffff0000);
         assert(frame[240 * PITCH + 47] == 0xffff0000);
         assert(frame[240 * PITCH + 807] == 0xffff0000);
     }
@@ -171,7 +175,6 @@ static void dense_translucency_keeps_depth_order(uint32_t* frame) {
     rd_set_widescreen_preference(1);
     rd_quality("exact");
     rd_begin_frame();
-    rd_set_draw_region(RD_DRAW_WIDE);
     rd_background(0xff000000);
     const RD_STATE state = { .list = RD_TRANS, .depth = RD_ALWAYS,
         .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE };
@@ -202,7 +205,7 @@ static void scenery_rect(const RD_STATE* state, float left, float right,
     rd_quad(state, vertices);
 }
 
-static void protect_scenery_edges(uint32_t* frame, int stage, const char* quality) {
+static void clip_only_at_viewport_edges(uint32_t* frame, const char* quality) {
     const RD_STATE solid = {.list = RD_OPAQUE, .depth = RD_GEQUAL, .zwrite = 1,
         .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE};
     const RD_STATE transparent = {.list = RD_TRANS, .depth = RD_GEQUAL,
@@ -210,75 +213,63 @@ static void protect_scenery_edges(uint32_t* frame, int stage, const char* qualit
     rd_set_widescreen_preference(1);
     rd_quality(quality);
     rd_begin_frame();
-    rd_background(0xff6061e3);
-    const uint32_t terrain = 0xff443322, water = 0xff662a11;
-    if (stage) {
-        rd_set_draw_region(RD_DRAW_WIDE);
-        /* Fighter crosses the old frame edge and stays above the added scenery. */
-        scenery_rect(&solid, -65, 10, 2, 0xff0000ff);
-    }
-    rd_set_draw_region(RD_DRAW_BACKDROP);
-    scenery_rect(&solid, 0, RD_WIDTH, 1, terrain);
-    scenery_rect(&transparent, 0, 28, 1.5f, 0x80882200);
-    /* Off-camera art must not appear even if it is closer than the actor. */
-    scenery_rect(&solid, -107, 0, 3, 0xffff00ff);
-    scenery_rect(&solid, RD_WIDTH, RD_MAX_WIDTH, 3, 0xffff00ff);
-    rd_set_draw_region(RD_DRAW_ORIGINAL);
-    /* UI may animate on from outside the authored rectangle. */
-    scenery_rect(&solid, -15, 12, 4, 0xffffffff);
+    const uint32_t clear = 0xff6061e3, terrain = 0xff443322;
+    rd_background(clear);
+    scenery_rect(&solid, -83, RD_WIDTH + 41, 1, terrain);
+    scenery_rect(&transparent, RD_WIDTH - 8, RD_WIDTH + 28, 1.5f, 0x80882200);
+    /* Artwork crosses the old 4:3 edge as a single piece. */
+    scenery_rect(&solid, -65, 10, 2, 0xff0000ff);
+    scenery_rect(&solid, -200, -rd_widescreen_offset(), 3, 0xffff00ff);
+    scenery_rect(&solid, RD_WIDTH + rd_widescreen_offset(), RD_MAX_WIDTH, 3, 0xffff00ff);
     for (size_t i = 0; i < (size_t)PITCH * RD_HEIGHT; ++i) frame[i] = 0xdeadbeef;
     rd_end_frame(frame, PITCH);
     const uint32_t* row = frame + 226 * PITCH;
     assert(rd_width() == RD_MAX_WIDTH);
-    assert(row[0] == terrain && row[853] == terrain);
-    assert(row[105] == (stage ? 0xff0000ff : water));
-    assert(row[107] == 0xffffffff && row[117] == 0xffffffff && row[320] == terrain);
-    assert(row[63] == (stage ? 0xff0000ff : terrain));
+    assert(row[0] == clear && row[853] == clear);
+    assert(row[28] == terrain && row[320] == terrain && row[784] == terrain);
+    assert(row[43] == 0xff0000ff && row[105] == 0xff0000ff && row[108] == 0xff0000ff);
+    assert(row[743] == 0xff662a11 && row[758] == 0xff662a11);
     for (int x = 0; x < RD_MAX_WIDTH; ++x) assert(row[x] != 0xffff00ff);
     guard_pitch(frame, rd_width());
 }
 
 int main(int argc, char** argv) {
-    MVC2NativeModel* owner = fixture();
+    const float positions[3][3] = {{-.8f, -.6f, -2}, {.8f, -.6f, -2}, {0, .6f, -2}};
+    const float edge_positions[3][3] = {{.52f, -.22f, -2.8f}, {.52f, .22f, -2.8f}, {.12f, 0, -2.7f}};
+    MVC2NativeModel* owner = fixture(positions);
+    MVC2NativeModel* edge_owner = fixture(edge_positions);
     MVC2HostObjectFile* model = mvc2_native_model_file(owner);
+    MVC2HostObjectFile* edge_model = mvc2_native_model_file(edge_owner);
     size_t bytes = (size_t)PITCH * RD_HEIGHT * sizeof(uint32_t);
     uint32_t* normal = malloc(bytes), *wide = malloc(bytes), *again = malloc(bytes);
     assert(normal && wide && again);
-    draw_scene(model, normal, 0, 1, "1");
-    draw_scene(model, wide, 1, 1, "1");
+    draw_scene(model, edge_model, normal, 0, "1");
+    draw_scene(model, edge_model, wide, 1, "1");
     for (int y = 0; y < RD_HEIGHT; ++y)
         assert(!memcmp(normal + y * PITCH, wide + y * PITCH + 107, RD_WIDTH * sizeof(uint32_t)));
-    /* Non-fight scenes keep the authored projection and clip on the same
-     * widescreen surface. */
-    draw_scene(model, again, 1, 0, "1");
-    for (int y = 0; y < RD_HEIGHT; ++y)
-        assert(!memcmp(normal + y * PITCH, again + y * PITCH + 107, RD_WIDTH * sizeof(uint32_t)));
-    assert(again[240 * PITCH + 47] == 0xff223344);
     rd_set_widescreen_preference(0);
     assert(rd_width() == RD_MAX_WIDTH);
     rd_begin_frame();
     assert(rd_width() == RD_WIDTH);
     rd_soft_shutdown();
     for (int i = 0; i < 2; ++i) {
-        draw_scene(model, again, 1, 1, i ? "4" : "2");
+        draw_scene(model, edge_model, again, 1, i ? "4" : "2");
         assert(!memcmp(wide, again, bytes));
         rd_soft_shutdown();
     }
     const char* directory = argc > 1 ? argv[1] : NULL;
     artifact(directory, "synthetic-native-4x3.ppm", normal, RD_WIDTH);
     artifact(directory, "synthetic-native-16x9.ppm", wide, RD_MAX_WIDTH);
-    protect_scenery_edges(again, 0, "exact");
-    artifact(directory, "synthetic-widescreen-menu.ppm", again, RD_MAX_WIDTH);
-    protect_scenery_edges(again, 1, "exact");
+    clip_only_at_viewport_edges(again, "exact");
     artifact(directory, "synthetic-widescreen-scene.ppm", again, RD_MAX_WIDTH);
-    protect_scenery_edges(again, 1, "half");
+    clip_only_at_viewport_edges(again, "half");
     fade_covers_viewport(again, "exact");
     fade_covers_viewport(again, "half");
     rd_soft_shutdown();
     rd_set_widescreen_preference(0);
     rd_begin_frame();
     dense_translucency_keeps_depth_order(again);
-    free(normal); free(wide); free(again); mvc2_native_model_free(owner);
-    puts("Native widescreen: extended scenery, clipped off-camera art, wider world, proportional HUD, and full-width fades passed.");
+    free(normal); free(wide); free(again); mvc2_native_model_free(owner); mvc2_native_model_free(edge_owner);
+    puts("Native widescreen: geometry crosses the 4:3 edge, viewport clips correctly, and HUD and fades retain their placement.");
     return 0;
 }

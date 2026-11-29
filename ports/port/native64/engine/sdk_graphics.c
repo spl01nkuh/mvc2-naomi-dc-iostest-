@@ -248,19 +248,6 @@ static void draw_glyph(unsigned char character, float x, float y, float width, f
     rd_quad(&state, vertices);
 }
 
-/* Fight prompts have their own font texture and a screen-space depth in
- * front of the fight, so an arena material or palette change cannot hide them. */
-void mvc2_draw_match_word(const char* word, float offset, uint32_t color) {
-    const float width = 38.0f, height = 46.0f;
-    float x = (RD_WIDTH - (float)strlen(word) * width) * 0.5f + offset;
-    const float y = (RD_HEIGHT - height) * 0.5f;
-    font_init();
-    for (const unsigned char* at = (const unsigned char*)word; *at; ++at, x += width) {
-        draw_glyph(*at, x + 2, y + 3, width, height, 99.0f, 0xff210e0bu);
-        draw_glyph(*at, x, y, width, height, 100.0f, color);
-    }
-}
-
 static void print_character(unsigned char character) {
     if (character == '\n') {
         cursor_x = indent_on ? indent_x : 0;

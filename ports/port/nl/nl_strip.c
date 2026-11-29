@@ -109,7 +109,8 @@ static void strip(int num, int mode, const uint32_t* vt, int translucent) {
      * Extend only that exact rectangle to the new viewport boundaries.
      * World geometry, textured HUD artwork and ordinary strips keep their
      * original shape and scale. RD supplies the common centre translation. */
-    if (!disp_coord && num == 4 && rd_widescreen_offset() != 0.0f) {
+    float margin = rd_widescreen_offset();
+    if (!disp_coord && num == 4 && margin != 0.0f) {
         int corners = 0;
         for (i = 0; i < 4; ++i) {
             int left = v[i].x == 0.0f, right = v[i].x == (float)RD_WIDTH;
@@ -118,14 +119,8 @@ static void strip(int num, int mode, const uint32_t* vt, int translucent) {
             corners |= 1 << (right + 2 * bottom);
         }
         if (i == 4 && corners == 15) {
-            float margin = rd_widescreen_offset();
-            RD_DRAW_REGION previous = rd_set_draw_region(RD_DRAW_WIDE);
             for (i = 0; i < 4; ++i)
                 v[i].x += v[i].x == 0.0f ? -margin : margin;
-            rd_strip(&s, v, num);
-            rd_set_draw_region(previous);
-            PROF_STOP(PZ_NL_STRIP, t0);
-            return;
         }
     }
     rd_strip(&s, v, num);

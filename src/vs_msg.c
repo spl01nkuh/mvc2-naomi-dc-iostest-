@@ -4,14 +4,9 @@
 #include "player.h"
 
 extern void vs_res_set( int no ) ;
-#ifdef HOST_NATIVE64
-extern void mvc2_draw_match_word( const char *word, Float offset, Uint32 color ) ;
-#endif
 
 /* the object of each word */
-#ifndef HOST_NATIVE64
 static Sint32 vs_msg_obj_tbl[] = { 0x2f, 0x30, 0x31 } ;
-#endif
 /* the three points of each word's way */
 static VEC3 vs_msg_pos_tbl[] = {
 	{ -32.06f, 0.0f, -21.99f }, { -1.33f, 0.0f, -8.75f }, { 10.98f, 0.0f, -3.0f },
@@ -32,13 +27,18 @@ void vs_msg_set( int no )
 
 	vs_msg_se( no ) ;
 #ifdef HOST_NATIVE64
+	/* Keep the round event even when the ordinary effect pool is full. */
 	if( ( ew = work_get2( 0, W_SYS, LIST_END ) ) ){
 #else
 	if( ( ew = work_get( 0, W_SYS, LIST_END ) ) ){
 #endif
 		ew->disp_flag = 0 ;
 		ew->work_func = vs_msg_main ;
-#ifndef HOST_NATIVE64
+#ifdef HOST_NATIVE64
+		if( obj_dm00 && obj_dm00->obj && vs_msg_obj_tbl[no] < obj_dm00->cnt ){
+			ew->obj = obj_dm00->obj[vs_msg_obj_tbl[no]] ;
+		}
+#else
 		ew->obj = obj_dm00->obj[vs_msg_obj_tbl[no]] ;
 #endif
 		ew->obj_flag = OBJ_POS | OBJ_ROT_Y ;
@@ -65,10 +65,8 @@ static void vs_msg_se( int no )
 	}
 }
 
-#ifndef HOST_NATIVE64
 static void vs_msg_ghost_set( PLAYER_WORK *mw );
 static void vs_msg_ghost_main( PLAYER_WORK *ew );
-#endif
 
 /*==============================================================*/
 static void vs_msg_main( PLAYER_WORK *ew )
@@ -91,14 +89,12 @@ static void vs_msg_main( PLAYER_WORK *ew )
 			else na_req( 40 ) ;
 		}
 	case 1:
-#ifndef HOST_NATIVE64
 		{
 			int no = ew->type ;
 			if( no == 0 || no == 1 ){
 				vs_msg_ghost_set( ew ) ;
 			}
 		}
-#endif
 		ew->pos.x = p->x + ( q->x - p->x ) / 15.0f * ew->timer0 ;
 		ew->pos.z = p->z + ( q->z - p->z ) / 15.0f * ew->timer0 ;
 		if( ++ ew->timer0 >= 15 ){
@@ -121,14 +117,12 @@ static void vs_msg_main( PLAYER_WORK *ew )
 		}
 		break ;
 	case 3:
-#ifndef HOST_NATIVE64
 		{
 			int no = ew->type ;
 			if( no == 0 || no == 1 ){
 				vs_msg_ghost_set( ew ) ;
 			}
 		}
-#endif
 		ew->pos.x = p->x + ( q->x - p->x ) / 15.0f * ew->timer0 ;
 		ew->pos.z = p->z + ( q->z - p->z ) / 15.0f * ew->timer0 ;
 		if( ++ ew->timer0 >= 15 ){
@@ -138,31 +132,16 @@ static void vs_msg_main( PLAYER_WORK *ew )
 	}
 }
 
-#ifdef HOST_NATIVE64
-/* Draw from the live message works after the arena and HUD geometry. */
-void vs_msg_disp( void )
-{
-	static const char *const words[] = { "READY", "FIGHT", "K.O." } ;
-	static const Uint32 colors[] = { 0xffffd66a, 0xfffff6de, 0xffffa46a } ;
-	PLAYER_WORK *ew ;
-
-	for( ew = work_top[W_SYS] ; ew ; ew = ew->behind_w ){
-		if( ew->work_func == vs_msg_main && ew->disp_flag ){
-			Float offset = ew->type == 2 ? 0.0f : ew->pos.x * 2.5f ;
-			mvc2_draw_match_word( words[ew->type], offset, colors[ew->type] ) ;
-		}
-	}
-}
-#endif
-
 /*==============================================================*/
 /*			A copy that stays where the word was and fades		*/
 /*==============================================================*/
-#ifndef HOST_NATIVE64
 static void vs_msg_ghost_set( PLAYER_WORK *mw )
 {
 	PLAYER_WORK *ew ;
 
+#ifdef HOST_NATIVE64
+	if( !mw->obj ) return ;
+#endif
 	if( ( ew = work_get( 0, W_SYS, LIST_END ) ) ){
 		ew->disp_flag = 1 ;
 		ew->work_func = vs_msg_ghost_main ;
@@ -181,7 +160,6 @@ static void vs_msg_ghost_main( PLAYER_WORK *ew )
 	if( ew->fade.trnsl > 0.0f ) return ;
 	work_free( ew ) ;
 }
-#endif
 
 /*==============================================================*/
 /*	End of File.												*/
