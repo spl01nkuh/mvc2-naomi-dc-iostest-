@@ -646,7 +646,8 @@ PIXEL_STEP void write_pixel(const SETUP* p, WORKER* wk, int at, float z, COLOR c
     }
 }
 
-static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_translucent) {
+PIXEL_STEP void raster_tri(const SETUP* p, WORKER* wk, int first, int end,
+                            int sort_translucent, int extend_backdrop) {
     const RD_STATE* s = p->s;
     const RD_VTX *a = &p->v[0], *b = &p->v[1], *c = &p->v[2];
     double sign = p->sign;
@@ -658,8 +659,18 @@ static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_tran
     int transparent_noop = list == RD_TRANS && s->src == RD_SRC_ALPHA &&
         (s->dst == RD_INV_SRC_ALPHA || s->dst == RD_ONE);
     int apply_fog = (s->fog == RD_FOG_TABLE && fog_on && !nofog) || s->fog == RD_FOG_TABLE2;
+    int texture_is_color = s->tex != NULL && !s->offset &&
+        (s->shading == RD_DECAL || (p->flat && (c->base & 0xffffffu) == 0xffffffu &&
+         (s->shading == RD_MODULATE ||
+          (s->shading == RD_MODULATE_ALPHA && (!s->use_alpha || (c->base >> 24) == 255)))));
+    /* Sprites and screen-space layers often carry a constant depth plane. */
+    float constant_z = p->dx[0] == 0 && p->dy[0] == 0 ? (float)p->at[0] : 0.0f;
+    float reciprocal_z = constant_z > 0.0f ? 1.0f / constant_z : 0.0f;
     COLOR flat_base = unpack(c->base), flat_offset = unpack(c->offset);
     flat_offset.a = 0;
+#if !defined(HOST_NATIVE64) && !defined(RD_NATIVE_SYSTEM)
+    (void)extend_backdrop;
+#endif
     for (y = first_row(wk, top); y < bottom; y = next_row(wk, y)) {
         double py = y + 0.5, lo = p->x0, hi = p->x1, f[PLANES];
         int x, xs, xe;
@@ -696,16 +707,17 @@ static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_tran
             /* Reflect only pixels from the legal scenery rectangle. Shade
              * once, with separate depth tests for the scene and new margin. */
             int side = -1;
-            if (p->extend_left && x < original_left * 2)
+            if (extend_backdrop && p->extend_left && x < original_left * 2)
                 side = y * RD_MAX_WIDTH + original_left * 2 - 1 - x;
-            else if (p->extend_right && x >= original_right * 2 - draw_w)
+            else if (extend_backdrop && p->extend_right && x >= original_right * 2 - draw_w)
                 side = y * RD_MAX_WIDTH + original_right * 2 - 1 - x;
             int side_visible = side >= 0 && depth_pass(p->depth, z, zbuf[side]);
             if (!center_visible && !side_visible) continue;
 #else
             if (!center_visible) continue;
 #endif
-            rz = s->tex != NULL || !p->flat ? 1.0f / z : 1.0f;
+            rz = reciprocal_z;
+            if (rz == 0.0f && (s->tex != NULL || !p->flat)) rz = 1.0f / z;
             if (s->tex != NULL) {
                 u = (float)(f[1] * rz);
                 v = (float)(f[2] * rz);
@@ -740,7 +752,12 @@ static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_tran
                 level = mip_level(s, (p->uz_x - u * p->zx) * rz, (p->vz_x - v * p->zx) * rz,
                                   (p->uz_y - u * p->zy) * rz, (p->vz_y - v * p->zy) * rz);
             }
-            col = shade(s, base, offs, level, u, v, &wk->tex);
+            if (texture_is_color) {
+                col = sample(s, level, u, v, &wk->tex);
+                if (!s->tex_alpha) col.a = 255;
+            } else {
+                col = shade(s, base, offs, level, u, v, &wk->tex);
+            }
             if (apply_fog) fog(s, &col, z);
             if ((list == RD_PUNCH && col.a < 128) || (transparent_noop && !col.a)) continue;
             if (center_visible) write_pixel(p, wk, at, z, col, sort);
@@ -749,6 +766,16 @@ static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_tran
 #endif
         }
     }
+}
+
+static void raster(const SETUP* p, WORKER* wk, int first, int end, int sort_translucent) {
+#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
+    if (p->extend_left || p->extend_right) {
+        raster_tri(p, wk, first, end, sort_translucent, 1);
+        return;
+    }
+#endif
+    raster_tri(p, wk, first, end, sort_translucent, 0);
 }
 
 #define MAX_LAYERS 256
