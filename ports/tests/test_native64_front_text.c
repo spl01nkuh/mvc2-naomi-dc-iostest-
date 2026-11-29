@@ -1,16 +1,15 @@
 #include "player.h"
 
 #include <assert.h>
-#include "rd.h"
 
 extern void vs_msg_set(int no);
-extern void vs_msg_disp(void);
 extern void vs_res_set(int no);
 extern void bonus_screen_set(int two_p);
 extern void ef12_disp(PLAYER_WORK* work);
+extern void game_disp(void);
 
 static int glyphs[64], glyph_count;
-static uint32_t pixels[RD_MAX_WIDTH * RD_HEIGHT];
+static int ghost_count, ghost_object;
 Uint32 Rnd(void) { return 0; }
 Sint32 flash_flag_get(void) { return 0; }
 void flash_white_set(void) {}
@@ -30,44 +29,53 @@ void nlTranslate(Float x, Float y, Float z) { (void)x; (void)y; (void)z; }
 void nlScaleV(VEC3* vector) { (void)vector; }
 void nlUnitMatrix(void) {}
 void scr_2d_matrix_set(void) {}
-Float obj_scale_max(VEC3* vector) { return vector->x; }
 void nlSetScaleFactor(Float scale) { (void)scale; }
 void nlObjPutSetFadeColor(Float r, Float g, Float b) { (void)r; (void)g; (void)b; }
 void obj_col_set(int* object, int color) { (void)object; (void)color; }
 void nlObjPut(int* object) { assert(glyph_count < 64); glyphs[glyph_count++] = *object; }
+void nlObjPutTrnsl(int* object, Float alpha) {
+    assert(*object == ghost_object && alpha > 0 && alpha <= .5f);
+    ++ghost_count;
+}
+void nlObjPutUseViewMatrix(int* object) { (void)object; assert(0); }
+void nlObjPutUseViewMatrixTrnsl(int* object, Float alpha) { (void)object; (void)alpha; assert(0); }
+void nlObjPutCheapEnvMap(int* object) { (void)object; assert(0); }
+void nlObjPutMvClosedVolumeUseViewMatrix(int* object) { (void)object; assert(0); }
+void nlObjPutMvSetIntensity(int intensity) { (void)intensity; assert(0); }
+void nlMultiMatrix(MATRIX* matrix) { (void)matrix; }
+void nlRotateAX(Sint32 angle) { (void)angle; }
+void nlRotateAY(Sint32 angle) { (void)angle; }
+void nlRotateAZ(Sint32 angle) { (void)angle; }
+Sint32 nlArcTan(Float value) { (void)value; return 0; }
+void scr_matrix_set(void) {}
+void scr_far_matrix_set(void) {}
+void nlMakeModelViewProjectMatrix(Float width, Float height) { (void)width; (void)height; }
+void nlScreenPoint(Float x, Float y, Float z, Float* sx, Float* sy, Float* sz) {
+    (void)x; (void)y; (void)z; (void)sx; (void)sy; (void)sz; assert(0);
+}
+void spr_mark_disp(void) { assert(0); }
+int sprite_disp(PLAYER_WORK* work) { (void)work; assert(0); return 0; }
 
-static int prompt_pixels(uint32_t color, int wide) {
-    rd_set_widescreen_preference(wide);
-    rd_begin_frame();
-    rd_background(0xff001144);
-    /* Opaque foreground closer than the old polygon font's draw depth. */
-    const RD_STATE state = {.list = RD_OPAQUE, .depth = RD_ALWAYS, .zwrite = 1,
-        .src = RD_ONE, .dst = RD_ZERO, .fog = RD_FOG_NONE};
-    const RD_VTX foreground[] = {
-        {150, 200, 5, 0, 0, 0xff443377, 0}, {490, 200, 5, 0, 0, 0xff443377, 0},
-        {490, 280, 5, 0, 0, 0xff443377, 0}, {150, 280, 5, 0, 0, 0xff443377, 0},
-    };
-    rd_quad(&state, foreground);
-    vs_msg_disp();
-    int width = rd_width(), count = 0;
-    assert(width == (wide ? RD_MAX_WIDTH : RD_WIDTH));
-    rd_end_frame(pixels, width);
-    for (int y = 200; y < 280; ++y)
-        for (int x = 0; x < width; ++x)
-            if (pixels[y * width + x] == color) ++count;
-    return count;
+static void draw_round_prompt(void) {
+    glyph_count = ghost_count = 0;
+    game_disp();
 }
 
-static void verify_round_prompts(int wide) {
-    const uint32_t colors[] = {0xffffd66a, 0xfffff6de, 0xffffa46a};
+static void verify_round_prompts(void) {
     for (int message = 0; message < 3; ++message) {
+        ghost_object = 0x2f + message;
         vs_msg_set(message);
-        assert(!prompt_pixels(colors[message], wide));
+        assert(work_top[W_SYS]->obj == obj_dm00->obj[ghost_object]);
+        draw_round_prompt();
+        assert(!glyph_count && !ghost_count);
         int frames = message == 0 ? 95 : 16;
         for (int i = 0; i < frames; ++i) work_list_move(W_SYS);
-        assert(prompt_pixels(colors[message], wide) > 500);
+        draw_round_prompt();
+        assert(glyph_count == 1 && glyphs[0] == ghost_object);
+        assert(message == 2 ? ghost_count == 0 : ghost_count > 0);
         for (int i = 0; i < 100; ++i) work_list_move(W_SYS);
-        assert(!prompt_pixels(colors[message], wide));
+        draw_round_prompt();
+        assert(!glyph_count && !ghost_count);
         assert(!work_top[W_SYS]);
     }
 }
@@ -82,11 +90,13 @@ int main(void) {
     }
     Sys = &sys_work;
     vs_sys_w = &vs_sys_work;
+    stage_no = 8;
     for (int match = 0; match < 2; ++match) {
         work_init();
+        Sys->play_mode = match ? 64 : 0;
         obj_dm00 = &model;
         vs_sys_work.winner_id = 0;
-        verify_round_prompts(match);
+        verify_round_prompts();
 
         vs_res_set(0);
         work_list_move(W_FRONT);
@@ -106,5 +116,11 @@ int main(void) {
         for (int frame = 0; frame < 120; ++frame) work_list_move(W_FRONT);
         assert(!work_top[W_FRONT] && !work_end[W_FRONT]);
     }
-    rd_soft_shutdown();
+    /* A missing model still allows the original event to complete. */
+    obj_dm00 = NULL;
+    vs_msg_set(0);
+    for (int i = 0; i < 95; ++i) work_list_move(W_SYS);
+    draw_round_prompt();
+    assert(!glyph_count && !ghost_count);
+    work_list_kill(W_SYS);
 }

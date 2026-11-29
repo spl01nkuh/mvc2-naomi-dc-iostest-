@@ -655,9 +655,6 @@ typedef struct PLAYER_WORK {
 #define OBJ_MTX		0x4000	/* its own obj_mtx on top of base_mtx */
 #define OBJ_ENV		0x8000	/* drawn with a cheap environment map first */
 #define OBJ_FIT		0x10000	/* on the Dreamcast: made less tall on a screen that shows every line */
-#ifdef HOST_NATIVE64
-#define OBJ_BACKDROP	0x20000	/* extend in-bounds scenery into the widescreen margins */
-#endif
 
 /* the drawing and animation part of a work, tile_top to cpu_ex_adrs, which an effect copies whole
    from its master */

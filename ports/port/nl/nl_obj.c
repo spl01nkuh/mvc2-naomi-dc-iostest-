@@ -426,7 +426,7 @@ enum { SPHERE_OUT, SPHERE_FRONT, SPHERE_CUT };
 /* nlobjasm's test of a group's bounding sphere (s: centre, radius): out of sight, wholly in front of the
    near limit, or across it. *limit is the limit's float bits (-znear, against the fourth row, -w) with the
    last group's cut flag in bit 0, one register in Sega's code. */
-static int sphere(const float* m, const uint8_t* s, float scale, uint32_t* limit) {
+static int sphere(const float* m, const uint8_t* s, float scale, float margin, uint32_t* limit) {
     float x = flt(s), y = flt(s + 4), z = flt(s + 8), r = flt(s + 12) * scale;
     float w = x * m[0] + y * m[4] + z * m[8] + m[12];
     float sx = x * m[1] + y * m[5] + z * m[9] + m[13];
@@ -446,15 +446,16 @@ static int sphere(const float* m, const uint8_t* s, float scale, uint32_t* limit
         }
         seen = SPHERE_CUT;
     }
-    rx = nl_focusX2 * -r;
+    /* Moving a horizontal clip plane outward also increases the largest
+     * contribution a sphere's depth can make to the plane test. */
+    rx = (nl_focusX2 + margin) * -r;
     ry = nl_focusY2 * -r;
     /* Widen the visible world while retaining the original projection's
      * focal length. RD translates the emitted pixel coordinates once; the
      * game still projects fighters and computes fight bounds in 640x480. */
-    float horizontal_margin = rd_model_clip_margin();
-    dx = sx - (nl_projectMatrixLeft - horizontal_margin) * w;
+    dx = sx - (nl_projectMatrixLeft - margin) * w;
     dy = sy - nl_projectMatrixTop * w;
-    if (!(dx > rx) || !(dy > ry) || dx > (nl_projectMatrixWidth + horizontal_margin * 2.0f) * w - rx ||
+    if (!(dx > rx) || !(dy > ry) || dx > (nl_projectMatrixWidth + margin * 2.0f) * w - rx ||
         dy > nl_projectMatrixHeight * w - ry) {
         return SPHERE_OUT;
     }
@@ -1015,6 +1016,7 @@ static int gpu_group(const uint8_t* p, const GROUP* g) {
 
 static void draw(const int* obj, const float* model, const float* toscreen, float trnsl, float scale_factor) {
     float scale = fabsf(scale_factor);
+    float margin = rd_widescreen_offset();
     const uint8_t* p = (const uint8_t*)obj + 24;
     uint32_t limit = word(nl_objput_param + 0x0c);
     GROUP g;
@@ -1036,7 +1038,7 @@ static void draw(const int* obj, const float* model, const float* toscreen, floa
         group_on = prof_groups > 0 && ++group_seq % prof_groups == 0;
         t0 = GROUP_NOW();
 #endif
-        if (sphere(g.xf.m, p + 16, scale, &limit) == SPHERE_OUT) {
+        if (sphere(g.xf.m, p + 16, scale, margin, &limit) == SPHERE_OUT) {
             p = end;
             continue;
         }

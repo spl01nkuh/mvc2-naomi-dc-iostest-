@@ -28,9 +28,6 @@ PLAYER_WORK *sel_back_set( void )
 		top->pos = sel_back_pos[0] ;
 		top->rot[1] = 0 ;
 		top->obj_flag = OBJ_POS | OBJ_ROT_Y | OBJ_BRIGHT ;
-#ifdef HOST_NATIVE64
-		top->obj_flag |= OBJ_BACKDROP ;
-#endif
 		top->work3 = 0 ;
 		for( i = 1 ; i < 32 ; i ++ ){
 			if( !( ew = work_get( 0, W_SET, LIST_END ) ) ) return ew ;
@@ -38,11 +35,7 @@ PLAYER_WORK *sel_back_set( void )
 			ew->work_func = sel_back_main ;
 			ew->obj = obj_dm01->obj[0] ;
 			ew->pos = sel_back_pos[0] ;
-#ifdef HOST_NATIVE64
-			ew->obj_flag = top->obj_flag ;
-#else
 			ew->obj_flag = OBJ_POS | OBJ_ROT_Y | OBJ_BRIGHT ;
-#endif
 			ew->rot[1] = ( Sint32 )( i * 737280.0f / 360.0f + 0.5f ) & 0xffff ;
 			ew->work3 = 0 ;
 		}

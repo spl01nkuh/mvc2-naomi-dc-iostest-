@@ -19,7 +19,6 @@ RD_QUALITY rd_q;
 #if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
 static int native_widescreen;
 static int native_widescreen_requested;
-static RD_DRAW_REGION draw_region;
 #endif
 
 void rd_set_widescreen_preference(int enabled) {
@@ -34,17 +33,6 @@ void rd_set_widescreen_preference(int enabled) {
     rd_set_widescreen(native_widescreen_requested);
 #else
     (void)enabled;
-#endif
-}
-
-RD_DRAW_REGION rd_set_draw_region(RD_DRAW_REGION region) {
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    RD_DRAW_REGION previous = draw_region;
-    draw_region = region;
-    return previous;
-#else
-    (void)region;
-    return RD_DRAW_ORIGINAL;
 #endif
 }
 
@@ -72,14 +60,6 @@ int rd_width(void) {
 int rd_height(void) { return RD_HEIGHT; }
 
 float rd_widescreen_offset(void) { return (rd_width() - RD_WIDTH) * 0.5f; }
-
-float rd_model_clip_margin(void) {
-#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
-    if (native_widescreen && draw_region == RD_DRAW_WIDE)
-        return (RD_MAX_WIDTH - RD_WIDTH) * 0.5f;
-#endif
-    return 0;
-}
 
 void rd_quality(const char* words) {
     rd_q.half = words != NULL && strstr(words, "half") != NULL;
@@ -154,7 +134,6 @@ void rd_begin_frame(void) {
     int i;
 #if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
     rd_set_widescreen(native_widescreen_requested);
-    draw_region = RD_DRAW_ORIGINAL;
 #endif
 #ifdef __3DS__
     share_pool(rd_frame);
@@ -250,7 +229,6 @@ static int add_tri(int list, int state, const RD_VTX* a, const RD_VTX* b, const 
     /* One translation for every submission path: models, world sprites,
      * HUD strips, system text and debug lines all retain their pixel scale.
      * Model culling separately admits the newly visible world at the sides. */
-    t->region = (uint8_t)draw_region;
     if (native_widescreen) {
         const float offset = (RD_MAX_WIDTH - RD_WIDTH) * 0.5f;
         t->v[0].x += offset;

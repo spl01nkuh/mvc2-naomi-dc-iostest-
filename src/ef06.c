@@ -137,9 +137,6 @@ static void ef06_b_set( PLAYER_WORK *pl_w )
 		ew->work_func = ef06_b_main ;
 		ew->obj = obj_efky->obj[157] ;
 		ew->obj_flag = OBJ_POS | OBJ_TRNSL | OBJ_BRIGHT ;
-#ifdef HOST_NATIVE64
-		ew->obj_flag |= OBJ_BACKDROP ;
-#endif
 		ew->base_mtx = &pl_w->obj_mtx ;
 		ew->master_w = pl_w ;
 		ew->fade.trnsl = 1.0f ;
@@ -436,9 +433,6 @@ void hyper_bg_set( void )
 		ew->pos.x = scr_work.eye[0].x ;
 		ew->pos.y = 0.0f ;
 		ew->obj_flag = OBJ_POS | OBJ_FADE | OBJ_BRIGHT ;
-#ifdef HOST_NATIVE64
-		ew->obj_flag |= OBJ_BACKDROP ;
-#endif
 		ew->timer0 = 0 ;
 		ew->timer1 = 0 ;
 		obj_uv_clear( ew->obj ) ;
@@ -452,9 +446,6 @@ void hyper_bg_set( void )
 			ew->pos.x = scr_work.eye[0].x ;
 			ew->pos.y = 0.0f ;
 			ew->obj_flag = OBJ_POS | OBJ_FADE | OBJ_BRIGHT ;
-#ifdef HOST_NATIVE64
-			ew->obj_flag |= OBJ_BACKDROP ;
-#endif
 			ew->timer0 = 0 ;
 			ew->timer1 = 0 ;
 			obj_uv_clear( ew->obj ) ;
@@ -466,9 +457,6 @@ void hyper_bg_set( void )
 				ew->pos.x = scr_work.eye[0].x ;
 				ew->pos.y = 0.0f ;
 				ew->obj_flag = OBJ_POS | OBJ_FADE | OBJ_BRIGHT ;
-#ifdef HOST_NATIVE64
-				ew->obj_flag |= OBJ_BACKDROP ;
-#endif
 				ew->timer0 = 0 ;
 				ew->timer1 = 0 ;
 				obj_uv_clear( ew->obj ) ;
