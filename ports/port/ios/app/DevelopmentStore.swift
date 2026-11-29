@@ -8,6 +8,9 @@ import UIKit
 final class DevelopmentStore: ObservableObject {
     @Published var settings: AppSettings {
         didSet {
+            if oldValue.nativeWidescreen != settings.nativeWidescreen {
+                runtime?.setWidescreen(settings.nativeWidescreen)
+            }
             saveSettings()
         }
     }
@@ -118,6 +121,7 @@ final class DevelopmentStore: ObservableObject {
         runtime = NativeGameplaySession(input: input, frames: frames) { [weak self] event in
             self?.receive(event)
         }
+        runtime.setWidescreen(restored.nativeWidescreen)
         applicationInactive = UIApplication.shared.applicationState != .active
         interruptions = NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: DispatchQueue.main)

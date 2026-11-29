@@ -2,6 +2,9 @@
    lists they step through, and the scene's task entry. The demo's works are at03_ef*.c. */
 #include "player.h"
 #ifdef HOST_NATIVE64
+#include "../ports/port/render/rd.h"
+#endif
+#ifdef HOST_NATIVE64
 #include "naomi_host.h"
 #endif
 
@@ -1455,8 +1458,16 @@ static void at02_script( void )
 static void at02_obj_disp( PLAYER_WORK *ew )
 {
 	Float unused[22] ;
+#ifdef HOST_NATIVE64
+	RD_DRAW_REGION previous ;
+#endif
 
 	if( !ew->disp_flag ) return ;
+#ifdef HOST_NATIVE64
+	/* Continue the opening's scenery planes out to the screen edges. */
+	previous = rd_set_draw_region( ew->sub_no == 0 || ew->sub_no == 50 || ew->sub_no == 52
+		? RD_DRAW_BACKDROP : RD_DRAW_ORIGINAL ) ;
+#endif
 	nlPushMatrix( 0 ) ;
 	nlObjPutSetFadeColor( ew->fade.r, ew->fade.g, ew->fade.b ) ;
 	nlTranslateV( &ew->pos ) ;
@@ -1466,6 +1477,9 @@ static void at02_obj_disp( PLAYER_WORK *ew )
 	nlSetScaleFactor( obj_scale_max( &ew->scale ) ) ;
 	nlObjPutUseViewMatrix( ew->obj ) ;
 	nlPopMatrix( 1 ) ;
+#ifdef HOST_NATIVE64
+	rd_set_draw_region( previous ) ;
+#endif
 }
 
 /*==============================================================*/

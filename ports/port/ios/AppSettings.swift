@@ -9,12 +9,11 @@ enum CRTFilter: Int, Codable, CaseIterable, Identifiable {
 }
 
 enum ScreenAspect: String, Codable, CaseIterable, Identifiable {
-    case fourThree, sixteenNine, native, fill
+    case fourThree, native, fill
     var id: String { rawValue }
     var title: String {
         switch self {
         case .fourThree: return "4:3"
-        case .sixteenNine: return "16:9"
         case .native: return "Native pixels"
         case .fill: return "Fill"
         }
@@ -104,7 +103,7 @@ struct AppSettings: Codable {
     var controls = TouchControl.defaults
 
     func presentationAspect(sourceWidth: Int, sourceHeight: Int) -> ScreenAspect {
-        if nativeWidescreen && aspect != .fill { return .sixteenNine }
+        if nativeWidescreen { return .native }
         guard aspect == .fourThree else { return aspect }
         let hasWideFrame = sourceWidth > 0 && sourceHeight > 0 &&
             Double(sourceWidth) / Double(sourceHeight) > 4.0 / 3.0
@@ -128,8 +127,17 @@ struct AppSettings: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         filter = try values.decodeIfPresent(CRTFilter.self, forKey: .filter) ?? filter
         filterStrength = try values.decodeIfPresent(Double.self, forKey: .filterStrength) ?? filterStrength
-        aspect = try values.decodeIfPresent(ScreenAspect.self, forKey: .aspect) ?? aspect
         nativeWidescreen = try values.decodeIfPresent(Bool.self, forKey: .nativeWidescreen) ?? nativeWidescreen
+        if let savedAspect = try values.decodeIfPresent(String.self, forKey: .aspect) {
+            if savedAspect == "sixteenNine" {
+                nativeWidescreen = true
+            } else if let decodedAspect = ScreenAspect(rawValue: savedAspect) {
+                aspect = decodedAspect
+            } else {
+                throw DecodingError.dataCorruptedError(forKey: .aspect, in: values,
+                                                       debugDescription: "Unknown screen aspect")
+            }
+        }
         arcade = try values.decodeIfPresent(ArcadeSettings.self, forKey: .arcade) ?? arcade
         screenScale = try values.decodeIfPresent(Double.self, forKey: .screenScale) ?? screenScale
         screenWidth = try values.decodeIfPresent(Double.self, forKey: .screenWidth) ?? screenWidth

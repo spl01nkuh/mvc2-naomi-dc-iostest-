@@ -15,11 +15,13 @@
 #define RD_MAX_WIDTH RD_WIDTH
 #endif
 
-/* Each frame starts with the original 640x480 clip bounds. Only the stage
- * draw enables the wider bounds, before submitting geometry. Presentation
- * reads the resulting width after the last draw and before rd_begin_frame. */
+/* Widescreen retains the projection's pixel scale. Draws default to the
+ * original bounds, world effects can use the full viewport, and scenery
+ * can extend its in-bounds pixels into the new side areas. */
 void rd_set_widescreen_preference(int enabled);
-void rd_begin_stage_scene(void);
+typedef enum { RD_DRAW_ORIGINAL, RD_DRAW_WIDE, RD_DRAW_BACKDROP } RD_DRAW_REGION;
+RD_DRAW_REGION rd_set_draw_region(RD_DRAW_REGION region);
+float rd_model_clip_margin(void);
 
 /* Low-level viewport change, valid before submitting any frame geometry. */
 void rd_set_widescreen(int enabled);

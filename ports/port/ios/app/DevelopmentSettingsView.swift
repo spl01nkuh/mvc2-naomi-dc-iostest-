@@ -38,14 +38,14 @@ struct DevelopmentSettingsView: View {
 
             Section("Screen") {
                 Toggle("Widescreen (16:9)", isOn: $store.settings.nativeWidescreen)
-                Text("Stretches the complete game image to 16:9. Fill uses the entire display.")
+                Text("Extends scenery into the sides while keeping fighters, text, and artwork in proportion.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Aspect ratio", selection: $store.settings.aspect) {
                     ForEach(ScreenAspect.allCases) { aspect in
-                        Text(store.settings.nativeWidescreen && aspect == .fourThree
-                             ? "Fit game view" : aspect.title).tag(aspect)
+                        Text(aspect.title).tag(aspect)
                     }
                 }
+                .disabled(store.settings.nativeWidescreen)
                 PercentSlider(title: "Overall size", value: $store.settings.screenScale, range: 0.25...1)
                 PercentSlider(title: "Width", value: $store.settings.screenWidth, range: 0.25...2)
                 PercentSlider(title: "Height", value: $store.settings.screenHeight, range: 0.25...2)

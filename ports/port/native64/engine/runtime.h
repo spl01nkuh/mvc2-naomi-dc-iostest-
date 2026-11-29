@@ -29,8 +29,8 @@ typedef struct {
     int task, step, scene, routine, timer;
 } MVC2_GAMEPLAY_PROGRESS;
 MVC2_GAMEPLAY_PROGRESS mvc2_gameplay_progress(void);
-/* Owning thread, between steps. Expands the camera view horizontally; keeps
- * the game's original HUD safe area and pixel scale. Applied at next step. */
+/* Gameplay owner thread, before start or between steps. Widens the frame at
+ * the original pixel scale and lets front art retain its authored bounds. */
 void mvc2_gameplay_set_widescreen(int enabled);
 /* Borrowed numeric 0xAARRGGBB pixels, tightly packed at frame_width() stride,
  * valid until the next step/stop. Dimensions are zero when no frame exists. */

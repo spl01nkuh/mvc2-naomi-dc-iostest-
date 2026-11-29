@@ -119,8 +119,13 @@ static void strip(int num, int mode, const uint32_t* vt, int translucent) {
         }
         if (i == 4 && corners == 15) {
             float margin = rd_widescreen_offset();
+            RD_DRAW_REGION previous = rd_set_draw_region(RD_DRAW_WIDE);
             for (i = 0; i < 4; ++i)
                 v[i].x += v[i].x == 0.0f ? -margin : margin;
+            rd_strip(&s, v, num);
+            rd_set_draw_region(previous);
+            PROF_STOP(PZ_NL_STRIP, t0);
+            return;
         }
     }
     rd_strip(&s, v, num);

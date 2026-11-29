@@ -154,6 +154,9 @@ void st_demo_ef0_set( int no )
 		ew->rot[1] = DEG_ANG( st_demo_ef0_rot_tbl[0].y ) ;
 		ew->rot[2] = DEG_ANG( st_demo_ef0_rot_tbl[0].z ) ;
 		ew->obj_flag = OBJ_POS | OBJ_ROT_X | OBJ_ROT_Y | OBJ_ROT_Z | OBJ_BRIGHT ;
+#ifdef HOST_NATIVE64
+		ew->obj_flag |= OBJ_BACKDROP ;
+#endif
 		ew->timer0 = ( Sys->vblank_cnt & 31 ) + 1 ;
 		ew->timer1 = 0 ;
 	}

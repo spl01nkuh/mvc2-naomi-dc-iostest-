@@ -26,6 +26,9 @@ typedef struct {
     uint8_t share;      /* v[0] and v[1] as the list's triangle before: in bits 0-1 and 2-3, its corner + 1 (0: not known) */
     uint8_t stays;      /* 1: not culled by its area (its state culls nothing, or the area, summed as the back ends
                            sum it, is at least RD_CULL_VAL across and faces the drawn way); 0: not known */
+#if defined(HOST_NATIVE64) || defined(RD_NATIVE_SYSTEM)
+    uint8_t region;
+#endif
     RD_VTX v[3];
 } RD_TRI;
 
